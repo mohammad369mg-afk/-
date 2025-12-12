@@ -1,0 +1,128 @@
+from telegram import Update, ChatPermissions
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+
+TOKEN = "8444486443:AAFKEchR-NVji8L1-XL1UCqYPMyC3VRV3NQ"
+
+# نگهداری وارن‌ها در حافظه: { chat_id: { user_id: count } }
+warns = {}
+MAX_WARN = 3
+
+# چک کردن ادمین
+async def is_admin(update: Update, user_id: int) -> bool:
+    admins = await update.effective_chat.get_administrators()
+    return user_id in [a.user.id for a in admins]
+
+# /start
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("ربات فعاله 🔥")
+
+# /warn
+async def warn(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await is_admin(update, update.effective_user.id):
+        return await update.message.reply_text("⛔ فقط ادمین‌ها می‌تونن اخطار بدن.")
+
+    if not update.message.reply_to_message:
+        return await update.message.reply_text("روی پیام ریپلای کن.")
+
+    chat_id = update.effective_chat.id
+    target_id = update.message.reply_to_message.from_user.id
+
+    chat_warns = warns.setdefault(chat_id, {})
+    chat_warns[target_id] = chat_warns.get(target_id, 0) + 1
+    count = chat_warns[target_id]
+
+    if count >= MAX_WARN:
+        try:
+            await update.effective_chat.ban_member(target_id)
+            await update.message.reply_text(f"🚫 کاربر بن شد (بعد از {MAX_WARN} اخطار).")
+        except Exception:
+            await update.message.reply_text("⛔ خطا در بن کردن — دسترسی کافی ندارم.")
+        chat_warns[target_id] = 0
+    else:
+        remaining = MAX_WARN - count
+        await update.message.reply_text(f"⚠️ اخطار ثبت شد — {count}/{MAX_WARN}. بعد از {remaining} اخطار دیگر، بن می‌شود.")
+
+# /mute
+async def mute(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await is_admin(update, update.effective_user.id):
+        return await update.message.reply_text("⛔ فقط ادمین‌ها می‌تونن میوت کنند.")
+
+    if not update.message.reply_to_message:
+        return await update.message.reply_text("روی پیام ریپلای کن.")
+
+    target_id = update.message.reply_to_message.from_user.id
+    perms = ChatPermissions(can_send_messages=False)
+    try:
+        await update.effective_chat.restrict_member(target_id, perms)
+        await update.message.reply_text("🔇 کاربر میوت شد.")
+    except Exception:
+        await update.message.reply_text("⛔ ربات دسترسی کافی ندارد.")
+
+# /unmute
+async def unmute(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await is_admin(update, update.effective_user.id):
+        return await update.message.reply_text("⛔ فقط ادمین‌ها می‌تونن لغو سکوت کنند.")
+
+    if not update.message.reply_to_message:
+        return await update.message.reply_text("روی پیام ریپلای کن.")
+
+    target_id = update.message.reply_to_message.from_user.id
+    perms = ChatPermissions(can_send_messages=True, can_send_polls=True, can_add_web_page_previews=True)
+    try:
+        await update.effective_chat.restrict_member(target_id, perms)
+        await update.message.reply_text("🔊 کاربر از سکوت خارج شد.")
+    except Exception:
+        await update.message.reply_text("⛔ ربات دسترسی کافی ندارد.")
+
+# /ban
+async def ban(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await is_admin(update, update.effective_user.id):
+        return await update.message.reply_text("⛔ فقط ادمین‌ها می‌تونن بن کنند.")
+
+    if not update.message.reply_to_message:
+        return await update.message.reply_text("روی پیام ریپلای کن.")
+
+    target_id = update.message.reply_to_message.from_user.id
+    try:
+        await update.effective_chat.ban_member(target_id)
+        await update.message.reply_text("🚫 کاربر بن شد.")
+    except Exception:
+        await update.message.reply_text("⛔ ربات دسترسی کافی ندارد.")
+
+# /unban
+async def unban(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await is_admin(update, update.effective_user.id):
+        return await update.message.reply_text("⛔ فقط ادمین‌ها می‌تونن آن‌بن کنند.")
+
+    if update.message.reply_to_message:
+        user_id = update.message.reply_to_message.from_user.id
+    else:
+        if not context.args:
+            return await update.message.reply_text("آیدی کاربر را بده یا روی پیامش ریپلای کن: /unban 123456")
+        try:
+            user_id = int(context.args[0])
+        except:
+            return await update.message.reply_text("آیدی نامعتبر است.")
+
+    try:
+        await update.effective_chat.unban_member(user_id)
+        await update.message.reply_text("✔ کاربر آن‌بن شد.")
+    except Exception:
+        await update.message.reply_text("⛔ ربات دسترسی کافی ندارد یا کاربر اصلاً بن نیست.")
+
+# ثبت هندلرها و اجرای ربات
+def main():
+    app = ApplicationBuilder().token(TOKEN).build()
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("warn", warn))
+    app.add_handler(CommandHandler("mute", mute))
+    app.add_handler(CommandHandler("unmute", unmute))
+    app.add_handler(CommandHandler("ban", ban))
+    app.add_handler(CommandHandler("unban", unban))
+
+    print("🔥 BOT IS RUNNING...")
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
